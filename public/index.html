@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentNexus v0.3 - 上下结构 2D Agent 指挥与协同中枢</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="pulse-dot"></div>
+      <span>AGENT NEXUS v0.3</span>
+    </div>
+
+    <div class="ws-bar">
+      <span style="font-size:11px;color:#94a3b8;">📁 工作区:</span>
+      <select id="workspaceSelect" style="border:none;background:transparent;color:#34d399;font-weight:700;"></select>
+      <button class="btn-green" onclick="openModal('workspaceModal')">+ 挂载 GitHub / 本地项目</button>
+    </div>
+
+    <div class="toolbar">
+      <button onclick="openModal('customNodeModal')">+ 新建节点</button>
+      <button onclick="scanLocalEnv()">🔍 探测本机 CLI & 模型</button>
+      <button onclick="openModal('ruleModal')">⚖️ Rule 规则表单</button>
+      <button class="btn-primary" onclick="openModal('configModal')">⚙️ API 与 CLI 设置</button>
+    </div>
+  </header>
+
+  <div class="main-layout">
+    <div id="canvasViewport" class="canvas-viewport">
+      <div class="dispatch-dock">
+        <select id="ruleSelect" style="max-width:250px;">
+          <option value="">⚡ 自动按 Rule 规则智能决策</option>
+        </select>
+        <input id="taskInput" type="text" placeholder="下发任务指令（可连续派发多个任务，在对应 Agent 卡片内双层展开查看每个任务的实时操作轨迹）..."
+          onkeydown="if(event.key==='Enter') dispatchTask()" />
+        <button class="btn-primary" onclick="dispatchTask()">🚀 下发任务</button>
+      </div>
+
+      <div id="canvasWorld" class="canvas-world">
+        <svg id="edgesSvg" class="edges-svg"></svg>
+        <div id="nodesLayer"></div>
+      </div>
+
+      <div class="canvas-hud">
+        <div class="hud-group">
+          <span>🖱️ 滚轮缩放 | 拖拽空白平移 | 上➔中➔下流向</span>
+          <span id="zoomLabel" style="color:#38bdf8;font-weight:700;">100%</span>
+          <button onclick="fitView()">🎯 自适应居中</button>
+          <button onclick="resetVerticalLayout()">📐 重置上下排版</button>
+        </div>
+        <div class="hud-group">
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;color:#cbd5e1;">
+            <input type="checkbox" id="showUnavailableToggle" onchange="toggleShowUnavailable()" />
+            👁️ 显示未检测到节点
+          </label>
+          <span style="color:#334155;">|</span>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;color:#e2e8f0;">
+            <input type="checkbox" id="approvalToggle" onchange="toggleDagApproval()" />
+            ⏸️ DAG 改代码前审批
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <aside class="sidebar">
+      <div class="tabs">
+        <button id="tabBtn-terminal" class="tab-btn active" onclick="switchTab('terminal')">🖥️ 实时流终端</button>
+        <button id="tabBtn-tasks" class="tab-btn" onclick="switchTab('tasks')">📋 全部任务 (<span id="pendingBadge">0</span>)</button>
+        <button id="tabBtn-git" class="tab-btn" onclick="switchTab('git')">🐙 GitHub Diff</button>
+        <button id="tabBtn-pool" class="tab-btn" onclick="switchTab('pool')">🎁 免费池 (<span id="freePoolCount">0</span>)</button>
+      </div>
+
+      <div id="tab-terminal" class="tab-panel active">
+        <div class="subbar">
+          <span id="logFilterLabel" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">当前显示: 全部节点实时输出流</span>
+          <div style="display:flex;gap:5px;flex-shrink:0;">
+            <button onclick="clearFilter()" style="padding:2px 6px;font-size:11px;">查看全部</button>
+            <button onclick="clearTerminalView()" style="padding:2px 6px;font-size:11px;">清屏</button>
+          </div>
+        </div>
+        <div id="terminalOutput" class="terminal-box"></div>
+      </div>
+
+      <div id="tab-tasks" class="tab-panel">
+        <div class="subbar">
+          <span>支持单任务精准停止、DAG 人工审批与过程回放</span>
+        </div>
+        <div id="tasksList" class="scroll-pad"></div>
+      </div>
+
+      <div id="tab-git" class="tab-panel">
+        <div style="padding:10px;display:flex;flex-direction:column;gap:8px;height:100%;">
+          <div class="card-box" style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="overflow:hidden;">
+              <div style="font-size:11px;color:#94a3b8;">当前分支 / 工作区</div>
+              <div id="gitBranchName" style="font-size:12.5px;font-weight:700;color:#34d399;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">main</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button onclick="refreshGitDiff()">🔄 刷新 Diff</button>
+              <button class="btn-danger" onclick="rollbackGit()">↩️ 回滚</button>
+            </div>
+          </div>
+          <div id="gitStatusLine" style="font-size:11px;color:#94a3b8;font-family:Consolas,monospace;white-space:pre-wrap;max-height:70px;overflow:auto;"></div>
+          <div id="gitDiffBox" class="diff-box">点击“刷新 Diff”查看红绿高亮代码变更...</div>
+          <div class="card-box" style="display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:12px;font-weight:700;color:#38bdf8;">🚀 一键提交并推送到 GitHub</span>
+              <button class="btn-amber" onclick="autoGenCommitMsg()">✨ 免费API写Commit</button>
+            </div>
+            <input id="gitNewBranch" type="text" placeholder="可选: 切到安全分支 (如 agent/feat-01)" />
+            <input id="gitCommitMsg" type="text" placeholder="Commit Message (可点右上角免费自动生成)" />
+            <button class="btn-green" onclick="gitCommitAndPush()">⬆️ Git Commit & Push 到远端仓库</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-pool" class="tab-panel">
+        <div class="subbar">
+          <span>含 OpenCode 内置免费、Ollama 与云端官方免费</span>
+          <div style="display:flex;gap:5px;">
+            <button onclick="syncFreePool()" style="padding:2px 7px;font-size:11px;">🌐 同步OpenRouter</button>
+            <button class="btn-primary" onclick="testFreePool()" style="padding:2px 7px;font-size:11px;">⚡ 测速</button>
+          </div>
+        </div>
+        <div id="freePoolList" class="scroll-pad"></div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 弹窗 1: 挂载 GitHub 或本地项目 -->
+  <div id="workspaceModal" class="modal-mask">
+    <div class="modal-card">
+      <div class="modal-head"><span>📁 新建 / 挂载 GitHub 仓库或本地目录</span><button onclick="closeModal('workspaceModal')">✕</button></div>
+      <div class="modal-body">
+        <div>
+          <label class="form-label">GitHub 链接（自动 git clone）或 本机项目绝对路径:</label>
+          <input id="wsUrlInput" style="width:100%;" placeholder="https://github.com/user/repo.git 或 E:/lyh/my-app" />
+        </div>
+        <div>
+          <label class="form-label">自定义显示名称（可选）:</label>
+          <input id="wsNameInput" style="width:100%;" placeholder="例如：核心后端仓库" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button onclick="closeModal('workspaceModal')">取消</button>
+        <button class="btn-green" onclick="addWorkspace()">确认挂载</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 2: API Key 与 CLI 模板设置 -->
+  <div id="configModal" class="modal-mask">
+    <div class="modal-card">
+      <div class="modal-head"><span>⚙️ 官方免费 API Key 与本地 CLI 命令模板</span><button onclick="closeModal('configModal')">✕</button></div>
+      <div class="modal-body">
+        <div style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);padding:8px;border-radius:6px;font-size:11.5px;color:#6ee7b7;">
+          💡 <strong>cc-switch / 公司内部网关说明：</strong>Claude Code 默认直接继承你本机 <code>~/.claude/settings.json</code> 与 cc-switch 映射配置（包括 <code>127.0.0.1:15721</code> 代理），无需在此重复填写公司内部 Key！
+        </div>
+        <div class="grid-2">
+          <div>
+            <label class="form-label">Google Gemini API Key (官方免费层):</label>
+            <input id="keyGemini" type="password" style="width:100%;" placeholder="AIza..." />
+          </div>
+          <div>
+            <label class="form-label">硅基流动 SiliconFlow Key (免费模型):</label>
+            <input id="keySiliconflow" type="password" style="width:100%;" placeholder="sk-..." />
+          </div>
+          <div>
+            <label class="form-label">OpenRouter Key (数十个 :free 模型):</label>
+            <input id="keyOpenrouter" type="password" style="width:100%;" placeholder="sk-or-v1-..." />
+          </div>
+          <div>
+            <label class="form-label">DeepSeek 官方 Key:</label>
+            <input id="keyDeepseek" type="password" style="width:100%;" placeholder="sk-..." />
+          </div>
+        </div>
+        <hr style="border-color:#1e293b;" />
+        <div style="font-weight:700;color:#38bdf8;">本地 CLI 调用命令模板</div>
+        <div class="grid-2">
+          <div>
+            <label class="form-label">Claude Code 命令:</label>
+            <input id="cliClaudeCmd" style="width:100%;font-family:Consolas,monospace;" />
+          </div>
+          <div>
+            <label class="form-label">Claude 模式:</label>
+            <select id="cliClaudeMode" style="width:100%;">
+              <option value="claude-stream">claude-stream (解析JSON工具事件)</option>
+              <option value="stdin">stdin (纯文本管道)</option>
+              <option value="arg">arg ({{prompt}}参数)</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">Codex CLI 命令:</label>
+            <input id="cliCodexCmd" style="width:100%;font-family:Consolas,monospace;" />
+          </div>
+          <div>
+            <label class="form-label">Codex 模式:</label>
+            <select id="cliCodexMode" style="width:100%;">
+              <option value="arg">arg ({{prompt}}安全参数)</option>
+              <option value="stdin">stdin (管道注入)</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">OpenCode CLI 命令 (自动注入 -m 所选免费模型):</label>
+            <input id="cliOpencodeCmd" style="width:100%;font-family:Consolas,monospace;" />
+          </div>
+          <div>
+            <label class="form-label">OpenCode 模式:</label>
+            <select id="cliOpencodeMode" style="width:100%;">
+              <option value="opencode-json">opencode-json (解析JSON工具事件)</option>
+              <option value="arg">arg (纯文本输出)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button onclick="closeModal('configModal')">取消</button>
+        <button class="btn-primary" onclick="saveConfig()">保存配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 3: 可视化 Rule 表单编辑器 -->
+  <div id="ruleModal" class="modal-mask">
+    <div class="modal-card" style="width:740px;">
+      <div class="modal-head">
+        <span>⚖️ Rule 智能路由与多模型协同规则编辑器</span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn-green" onclick="addEmptyRuleRow()">+ 新增一条规则</button>
+          <button onclick="closeModal('ruleModal')">✕</button>
+        </div>
+      </div>
+      <div id="rulesFormBody" class="modal-body"></div>
+      <div class="modal-foot">
+        <button onclick="closeModal('ruleModal')">取消</button>
+        <button class="btn-primary" onclick="saveRulesFromForm()">💾 保存并实时生效</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 4: 新建自定义 Agent 节点 -->
+  <div id="customNodeModal" class="modal-mask">
+    <div class="modal-card" style="width:480px;">
+      <div class="modal-head"><span>✨ 添加自定义 Agent 节点到蓝图</span><button onclick="closeModal('customNodeModal')">✕</button></div>
+      <div class="modal-body">
+        <div>
+          <label class="form-label">节点名称:</label>
+          <input id="cnName" style="width:100%;" placeholder="例如：自研 Python Agent / 内部大模型" />
+        </div>
+        <div>
+          <label class="form-label">节点类型:</label>
+          <select id="cnCategory" style="width:100%;" onchange="toggleCustomNodeFields()">
+            <option value="LOCAL_CLI">🖥️ 本地命令行 Agent (CLI / 脚本)</option>
+            <option value="PAID_API">⚡ OpenAI 协议兼容云端 API</option>
+          </select>
+        </div>
+        <div id="cnCliBox">
+          <label class="form-label">命令行启动模板:</label>
+          <input id="cnCommand" style="width:100%;font-family:Consolas,monospace;" placeholder="例如：python my_agent.py {{prompt}}" />
+          <label class="form-label" style="margin-top:6px;">传参方式:</label>
+          <select id="cnCliMode" style="width:100%;">
+            <option value="arg">命令行参数替换 {{prompt}}</option>
+            <option value="stdin">stdin 管道注入</option>
+          </select>
+        </div>
+        <div id="cnApiBox" style="display:none;">
+          <label class="form-label">API Endpoint URL:</label>
+          <input id="cnEndpoint" style="width:100%;" placeholder="https://api.openai.com/v1/chat/completions" />
+          <label class="form-label" style="margin-top:6px;">模型名称:</label>
+          <input id="cnModel" style="width:100%;" placeholder="gpt-4o / qwen-coder-plus" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button onclick="closeModal('customNodeModal')">取消</button>
+        <button class="btn-primary" onclick="createCustomNode()">添加到 2D 蓝图</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

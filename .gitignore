@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Build output (npm run build)
+dist/
+
+# Runtime data: API keys, task runs and logs (regenerated on first start)
+data/*.json
+
+# Sandboxed agent workspaces
+workspaces/
+
+# Environment / OS
+.env
+.env.*
+Thumbs.db
+.DS_Store
+
+# CodeGraph index
+.codegraph/
